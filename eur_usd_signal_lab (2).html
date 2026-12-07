@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EUR/USD Signal Lab</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#edf2f7;background:#0b1220}
+*{box-sizing:border-box}body{margin:0;padding:20px;background:linear-gradient(145deg,#0b1220,#142238);min-height:100vh}
+main{max-width:760px;margin:auto}.panel{background:#111d30;border:1px solid #263750;border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 10px 30px #0003}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:17px;margin:0 0 12px}.muted{color:#a9b8ca;font-size:14px;line-height:1.5}
+.pill{display:inline-block;border:1px solid #38506d;border-radius:99px;padding:5px 10px;font-size:12px;color:#c5d4e5;margin:5px 5px 0 0}
+.signal{font-size:32px;font-weight:800;letter-spacing:1px;margin:8px 0}.wait{color:#f6c85f}.buy{color:#46d39a}.sell{color:#ff7777}
+button,label.file{background:#315fca;color:white;border:0;border-radius:10px;padding:11px 14px;font-weight:700;cursor:pointer;display:inline-block}
+input[type=file]{display:none}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.metric{background:#0b1627;border:1px solid #263750;padding:12px;border-radius:12px}.metric small{display:block;color:#9eb0c5}.metric b{font-size:20px}
+ul{padding-left:20px;color:#c4d1df;line-height:1.6}.notice{border-left:3px solid #e4b44f;padding:10px 12px;background:#241f17;border-radius:6px;color:#f5d99a;font-size:13px}
+#status{margin-top:10px;color:#a9b8ca;font-size:13px}
+@media(max-width:480px){body{padding:12px}.grid{grid-template-columns:1fr 1fr}.panel{padding:15px}}
+</style>
+</head>
+<body>
+<main>
+ <div class="panel">
+  <h1>EUR/USD Signal Lab</h1>
+  <div class="muted">Quotex learning prototype · 1-minute chart · Manual candle-data analysis</div>
+  <span class="pill">EUR/USD</span><span class="pill">1 minute</span><span class="pill">EMA 9 / EMA 21</span><span class="pill">RSI 14</span>
+ </div>
+ <div class="panel">
+  <h2>1. Candle data load karein</h2>
+  <p class="muted">CSV file mein kam az kam 30 candles hon. Required columns: close. Optional columns: open, high, low, time. Har row aik candle ho, purani se nayi tarteeb mein.</p>
+  <label class="file" for="csv">Choose CSV file</label>
+  <input id="csv" type="file" accept=".csv,text/csv">
+  <button id="demo" type="button">Load demo data</button>
+  <div id="status">Abhi koi market data load nahi hua.</div>
+ </div>
+ <div class="panel">
+  <h2>2. Analysis result</h2>
+  <div id="signal" class="signal wait">WAIT</div>
+  <div id="reason" class="muted">Signal ke liye candle data load karein.</div>
+  <div class="grid" style="margin-top:15px">
+   <div class="metric"><small>Last close</small><b id="close">—</b></div>
+   <div class="metric"><small>RSI (14)</small><b id="rsi">—</b></div>
+   <div class="metric"><small>EMA 9</small><b id="ema9">—</b></div>
+   <div class="metric"><small>EMA 21</small><b id="ema21">—</b></div>
+  </div>
+ </div>
+ <div class="panel">
+  <h2>Signal rules</h2>
+  <ul>
+   <li>BUY candidate: EMA 9 above EMA 21, RSI above 50 and latest candle closes green.</li>
+   <li>SELL candidate: EMA 9 below EMA 21, RSI below 50 and latest candle closes red.</li>
+   <li>Otherwise WAIT. Doji-like candles also produce WAIT.</li>
+  </ul>
+  <div class="notice">Ye abhi live Quotex feed ya trained AI nahi hai. Ye educational rule-based prototype hai. CSV data ki quality par result depend karta hai; signal profit ki guarantee nahi deta. Pehle demo account par test karein.</div>
+ </div>
+ <div class="muted">Next development step: connect a permitted, reliable EUR/USD market-data provider and add historical backtesting. Quotex account login/password is not needed.</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function ema(values,period){let k=2/(period+1),v=values[0];for(let i=1;i<values.length;i++)v=values[i]*k+v*(1-k);return v}
+function rsi(values,period=14){
+ if(values.length<=period)return NaN;
+ let gain=0,loss=0;
+ for(let i=1;i<=period;i++){let d=values[i]-values[i-1];gain+=Math.max(d,0);loss+=Math.max(-d,0)}
+ let ag=gain/period,al=loss/period;
+ for(let i=period+1;i<values.length;i++){let d=values[i]-values[i-1];ag=(ag*(period-1)+Math.max(d,0))/period;al=(al*(period-1)+Math.max(-d,0))/period}
+ if(al===0)return 100;return 100-100/(1+ag/al)
+}
+function analyze(rows,label){
+ if(rows.length<30)throw Error("Kam az kam 30 candles chahiye.");
+ let closes=rows.map(x=>Number(x.close));
+ if(closes.some(x=>!Number.isFinite(x)))throw Error("CSV mein close column ke numbers check karein.");
+ let e9=ema(closes,9),e21=ema(closes,21),rv=rsi(closes),last=rows.at(-1);
+ let open=Number(last.open),close=Number(last.close);
+ let candle=Number.isFinite(open)&&Number.isFinite(close)?(close>open?"green":close<open?"red":"doji"):"unknown";
+ let result="WAIT",why="Conditions poori tarah confirm nahi huin.";
+ if(candle==="doji")why="Latest candle doji hai; entry avoid karein.";
+ else if(e9>e21&&rv>50&&candle==="green"){result="BUY";why="EMA 9 > EMA 21, RSI > 50 aur latest candle green close hui."}
+ else if(e9<e21&&rv<50&&candle==="red"){result="SELL";why="EMA 9 < EMA 21, RSI < 50 aur latest candle red close hui."}
+ $("signal").textContent=result;$("signal").className="signal "+result.toLowerCase();
+ $("reason").textContent=why;$("close").textContent=close.toFixed(5);$("rsi").textContent=Number.isFinite(rv)?rv.toFixed(1):"—";
+ $("ema9").textContent=e9.toFixed(5);$("ema21").textContent=e21.toFixed(5);
+ $("status").textContent=rows.length+" candles loaded · "+label;
+}
+function parseCSV(text){
+ let lines=text.trim().split(/\r?\n/).filter(Boolean),headers=lines.shift().split(",").map(x=>x.trim().toLowerCase());
+ let idx=headers.indexOf("close");if(idx<0)throw Error("CSV mein close naam ka column zaroori hai.");
+ let oi=headers.indexOf("open");
+ return lines.map(line=>{let c=line.split(",");return {close:c[idx]?.trim(),open:oi>=0?c[oi]?.trim():undefined}})
+}
+$("csv").addEventListener("change",async e=>{
+ let f=e.target.files[0];if(!f)return;
+ try{analyze(parseCSV(await f.text()),f.name)}catch(err){$("status").textContent=err.message}
+});
+$("demo").addEventListener("click",()=>{
+ let rows=[],p=1.08000;
+ for(let i=0;i<60;i++){let o=p;p+=Math.sin(i/5)*0.00008+0.000012;let c=p+(Math.sin(i*1.7)*0.000025);rows.push({open:o,close:c});p=c}
+ analyze(rows,"sample data (not live market data)");
+});
+</script>
+</body></html>
